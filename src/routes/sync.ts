@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { and, desc, eq, or } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { garminAccount, syncJob } from '../db/schema.js';
-import { requireUser, type AuthedRequest } from '../lib/session.js';
+import { isDemoUser, requireUser, type AuthedRequest } from '../lib/session.js';
 import { getUserPlan } from '../lib/plan.js';
 
 export const syncRouter = Router();
@@ -11,6 +11,27 @@ export const syncRouter = Router();
 syncRouter.post('/jobs', requireUser, async (req, res) => {
   const userId = (req as AuthedRequest).user.id;
   const mode = req.body?.mode === 'history' ? 'history' : 'incremental';
+
+  if (isDemoUser(req)) {
+    // No real Garmin link: record an instant, already-up-to-date run.
+    const id = crypto.randomUUID();
+    const now = new Date();
+    await db.insert(syncJob).values({
+      id,
+      userId,
+      mode,
+      trigger: 'manual',
+      status: 'success',
+      progress: { logs: [{ at: now.toISOString(), level: 'info', message: 'Sync complete: everything is already up to date.' }] },
+      result: { uploaded: 0, skipped: 3, failed: 0 },
+      queuedAt: now,
+      startedAt: now,
+      finishedAt: new Date(now.getTime() + 2400),
+    });
+    const rows = await db.select().from(syncJob).where(eq(syncJob.id, id)).limit(1);
+    res.status(201).json({ job: rows[0] });
+    return;
+  }
 
   try {
     const plan = await getUserPlan(userId);

@@ -5,7 +5,7 @@ import { db } from '../db/index.js';
 import { garminAccount, garminBindLog } from '../db/schema.js';
 import { deleteGarminAccount } from '../garmin/store.js';
 import { authenticateWithBrowserTicket } from '../garmin/client.js';
-import { requireUser, type AuthedRequest } from '../lib/session.js';
+import { isDemoUser, requireUser, type AuthedRequest } from '../lib/session.js';
 
 export const garminRouter = Router();
 
@@ -56,6 +56,23 @@ async function recordSuccessfulBind(
 
 garminRouter.get('/accounts', requireUser, async (req, res) => {
   const userId = (req as AuthedRequest).user.id;
+  if (isDemoUser(req)) {
+    const name = (req as AuthedRequest).user.name;
+    const checkedAt = new Date(Date.now() - 20 * 60 * 1000);
+    res.json({
+      accounts: (['cn', 'global'] as const).map((region) => ({
+        region,
+        configured: true,
+        hasSession: true,
+        profile: { fullName: name, userName: 'demo.athlete', location: '' },
+        lastValidatedAt: checkedAt,
+        lastBoundAt: null,
+        nextBindAllowedAt: null,
+        canBind: false,
+      })),
+    });
+    return;
+  }
   const rows = await db
     .select({
       region: garminAccount.region,
@@ -105,6 +122,10 @@ garminRouter.get('/login/:region', requireUser, async (req, res) => {
  * exchange succeeds).
  */
 garminRouter.post('/callback/:region', requireUser, async (req, res) => {
+  if (isDemoUser(req)) {
+    res.status(403).json({ error: 'demo_account', message: 'Garmin accounts cannot be changed on the demo account.' });
+    return;
+  }
   const userId = (req as AuthedRequest).user.id;
   const region = req.params.region as Region;
   if (region !== 'cn' && region !== 'global') {
@@ -139,6 +160,10 @@ garminRouter.post('/callback/:region', requireUser, async (req, res) => {
 });
 
 garminRouter.delete('/accounts/:region', requireUser, async (req, res) => {
+  if (isDemoUser(req)) {
+    res.status(403).json({ error: 'demo_account', message: 'Garmin accounts cannot be changed on the demo account.' });
+    return;
+  }
   const userId = (req as AuthedRequest).user.id;
   const region = req.params.region as 'cn' | 'global';
   if (region !== 'cn' && region !== 'global') {

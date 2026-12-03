@@ -70,3 +70,12 @@ export function requireAdmin(
     next();
   });
 }
+
+/**
+ * Demo accounts (role = 'demo') run on seeded sample data with no real Garmin
+ * link. Garmin and sync endpoints present them as connected so a shared demo
+ * login never shows reconnect warnings or failed sync runs.
+ */
+export function isDemoUser(req: Request): boolean {
+  return (req as AuthedRequest).user?.role === 'demo';
+}
